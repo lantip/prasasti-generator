@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+    <meta http-equiv="X-UA-Compatible" content="ie=edge"/>
+    <title>Prasasti Nusantara Generator</title>
+    <link rel="icon" type="image/svg+xml" href="/static/logo.png" />
+    <link href="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0-beta20/dist/css/tabler.min.css" rel="stylesheet"/>
+    <style>
+        .page { min-height: 100vh; }
+        #prasasti-preview-wrapper {
+            overflow-x: auto; 
+            max-width: 100%;
+            padding: 1rem 0;
+            display: flex;
+            justify-content: center;
+        }
+        #prasasti-preview {
+            max-width: 100%; 
+            height: auto;
+            background-color: #f0f0f0; 
+            border: 1px dashed #ccc;
+            object-fit: contain; 
+        }
+        .stone-grid {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 8px;
+        }
+        .stone-option {
+            aspect-ratio: 1 / 1;
+            cursor: pointer;
+            border: 2px solid transparent;
+            border-radius: 4px;
+            overflow: hidden;
+            transition: all 0.2s;
+            padding: 0;
+        }
+        .stone-option img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+        .stone-option:hover { opacity: 0.8; }
+        .stone-option.active { border-color: #206bc4; box-shadow: 0 0 0 2px rgba(32, 107, 196, 0.25); }
+    </style>
+</head>
+<body class="antialiased">
+    <div class="page">
+        <header class="navbar navbar-expand-md navbar-light d-print-none">
+            <div class="container-xl">
+                <h1 class="navbar-brand navbar-brand-autodark d-none-navbar-horizontal pe-0 pe-md-3">
+                    <a href="/">
+                        <img src="/static/logo.png" height="28" />
+                        Prasasti Nusantara Generator
+                    </a>
+                </h1>
+            </div>
+        </header>
+        <div class="page-wrapper">
+            <div class="page-body">
+                <div class="container-xl">
+                    <div class="row row-cards">
+                        <div class="col-lg-5">
+                            <form id="prasastiForm" class="card" action="/generate_prasasti" method="POST" enctype="multipart/form-data"> 
+                                <input type="hidden" name="combine_mode" value="prasasti">
+                                <input type="hidden" name="image_file_path" id="image_file_path" value="/static/stone/1.jpg">
+                                
+                                <div class="card-header">
+                                    <h3 class="card-title">Prasasti Settings</h3>
+                                </div>
+                                <div class="card-body">
+                                    <div class="mb-3">
+                                        <label class="form-label required">Select Stone Tablet</label>
+                                        <div class="stone-grid" id="stone-selector">
+                                            {% for i in range(1, 6) %}
+                                            <div class="stone-option {% if i == 1 %}active{% endif %}" data-path="/static/stone/{{ i }}.jpg">
+                                                <img src="/static/stone/{{ i }}.jpg" alt="Stone {{ i }}">
+                                            </div>
+                                            {% endfor %}
+                                        </div>
+                                    </div>
+
+                                    <div class="mb-3">
+                                        <label class="form-label required">Latin Text Input</label>
+                                        <textarea class="form-control textarea" name="text_input" id="text_input" rows="4" placeholder="{{ default_text }}" required></textarea>
+                                    </div>
+                                    
+                                    <div class="mb-3">
+                                        <label class="form-label required">Target Script (Aksara)</label>
+                                        <select class="form-select" name="scheme_name" id="scheme_name" required>
+                                            {% for scheme in schemes %}
+                                                <option value="{{ scheme }}" {% if scheme == default_scheme %}selected{% endif %}>
+                                                    {{ scheme|capitalize }}
+                                                </option>
+                                            {% endfor %}
+                                        </select>
+                                    </div>
+
+                                    <div class="mb-3">
+                                        <label class="form-label">Text Align</label>
+                                        <div class="form-selectgroup">
+                                            <label class="form-selectgroup-item">
+                                                <input type="radio" name="align_mode" value="left" class="form-selectgroup-input">
+                                                <span class="form-selectgroup-label">Left</span>
+                                            </label>
+                                            <label class="form-selectgroup-item">
+                                                <input type="radio" name="align_mode" value="center" class="form-selectgroup-input" checked>
+                                                <span class="form-selectgroup-label">Center</span>
+                                            </label>
+                                            <label class="form-selectgroup-item">
+                                                <input type="radio" name="align_mode" value="right" class="form-selectgroup-input">
+                                                <span class="form-selectgroup-label">Right</span>
+                                            </label>
+                                        </div>
+                                    </div>
+
+                                    <div class="row">
+                                        <div class="col-6">
+                                            <div class="mb-3">
+                                                <label class="form-label">Font Size (px)</label>
+                                                <input type="number" class="form-control" name="font_size" id="font_size" value="50" min="10" max="300">
+                                            </div>
+                                        </div>
+                                        <div class="col-6">
+                                            <div class="mb-3">
+                                                <label class="form-label">Scale Factor: <span id="scale_value">1.0</span>x</label>
+                                                <input type="range" class="form-range" name="scale_factor" id="scale_factor" value="1.0" min="0.5" max="3.0" step="0.1">
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <input type="hidden" name="text_color" value="#000000">
+                                    <input type="hidden" name="border_size" value="0">
+                                    <input type="hidden" name="shadow_blur" value="0">
+                                </div>
+                                <div class="card-footer text-end">
+                                    <button type="submit" class="btn btn-primary" id="generateButton">
+                                        <div class="spinner-border spinner-border-sm me-2 d-none" role="status" id="loadingSpinner"></div>
+                                        Engrave Stone
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+
+                        <div class="col-lg-7">
+                            <div class="card mb-3">
+                                <div class="card-header"><h3 class="card-title">Prasasti Preview</h3></div>
+                                <div class="card-body text-center">
+                                    <div class="alert alert-info d-none" id="errorAlert" role="alert"></div>
+                                    <div id="prasasti-preview-wrapper">
+                                        <img id="prasasti-preview" src="" alt="Prasasti Preview" class="img-fluid" style="display: none;">
+                                    </div>
+                                    <p id="initialMessage">Select a stone and enter text to generate your prasasti!</p>
+                                    
+                                    <div id="downloadArea" class="mt-3" style="display: none;">
+                                        <h4 class="mb-3">Download:</h4>
+                                        <div class="btn-group" role="group">
+                                            <button type="button" class="btn btn-success" data-output-type="png_small">PNG (Small)</button>
+                                            <button type="button" class="btn btn-primary mx-2" data-output-type="png_high">PNG (High-Res)</button>
+                                        </div>
+                                        <a href="#" id="hiddenDownloadLink" download="prasasti.png" style="display: none;"></a>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="card">
+                                <div class="card-body">
+                                    <p>Font aksara diambil dari <a href="https://aksaradinusantara.com" target="_blank">Aksara di Nusantara</a>. Dibuat oleh <a href="https://x.com/lantip" target="_blank">Lantip</a>.</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        const form = document.getElementById('prasastiForm');
+        const preview = document.getElementById('prasasti-preview');
+        const initialMessage = document.getElementById('initialMessage');
+        const loadingSpinner = document.getElementById('loadingSpinner');
+        const generateButton = document.getElementById('generateButton');
+        const errorAlert = document.getElementById('errorAlert');
+        const downloadArea = document.getElementById('downloadArea');
+        const textInput = document.getElementById('text_input');
+        const downloadButtons = downloadArea.querySelectorAll('.btn');
+        const hiddenDownloadLink = document.getElementById('hiddenDownloadLink');
+        const stoneOptions = document.querySelectorAll('.stone-option');
+        const imagePathInput = document.getElementById('image_file_path');
+        const scaleFactorSlider = document.getElementById('scale_factor');
+        const scaleValueDisplay = document.getElementById('scale_value');
+
+        stoneOptions.forEach(opt => {
+            opt.addEventListener('click', () => {
+                stoneOptions.forEach(o => o.classList.remove('active'));
+                opt.classList.add('active');
+                imagePathInput.value = opt.dataset.path;
+            });
+        });
+
+        scaleFactorSlider.addEventListener('input', () => {
+            scaleValueDisplay.textContent = scaleFactorSlider.value;
+        });
+
+        form.addEventListener('submit', async function(e) {
+            e.preventDefault();
+            loadingSpinner.classList.remove('d-none');
+            generateButton.disabled = true;
+            initialMessage.style.display = 'none';
+            preview.style.display = 'none';
+            errorAlert.classList.add('d-none');
+            downloadArea.style.display = 'none';
+            
+            try {
+                const formData = new FormData(form);
+                formData.append('output_type', 'png_high'); 
+
+                const response = await fetch(form.action, {
+                    method: 'POST',
+                    body: formData
+                });
+
+                if (!response.ok) throw new Error("Generation failed.");
+
+                const imageBlob = await response.blob();
+                const imageObjectURL = URL.createObjectURL(imageBlob);
+                preview.src = imageObjectURL;
+                preview.style.display = 'block';
+                downloadArea.style.display = 'block';
+            } catch (error) {
+                errorAlert.textContent = `Error: ${error.message}`;
+                errorAlert.classList.remove('d-none');
+                initialMessage.style.display = 'block';
+            } finally {
+                loadingSpinner.classList.add('d-none');
+                generateButton.disabled = false;
+            }
+        });
+
+        downloadButtons.forEach(button => {
+            button.addEventListener('click', async function() {
+                const outputType = this.getAttribute('data-output-type');
+                const formData = new FormData(form);
+                formData.append('output_type', outputType);
+
+                try {
+                    const response = await fetch(form.action, {
+                        method: 'POST',
+                        body: formData
+                    });
+                    const blob = await response.blob();
+                    const url = URL.createObjectURL(blob);
+                    hiddenDownloadLink.href = url;
+                    hiddenDownloadLink.download = `prasasti_${outputType}.png`;
+                    hiddenDownloadLink.click();
+                } catch (error) {
+                    alert("Download failed.");
+                }
+            });
+        });
+    </script>
+</body>
+</html>
