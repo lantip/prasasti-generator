@@ -11,12 +11,13 @@ from PIL import Image
 BASE_DIR = Path(__file__).resolve().parent
 
 FONT_MAP = {
-    "bali": BASE_DIR / "static/notofont/NotoSansBalinese-Regular.ttf",
-    "batak": BASE_DIR / "static/notofont/NotoSansBatak-Regular.ttf",
-    "jawa": BASE_DIR / "static/notofont/NotoSansJavanese-Regular.ttf",
-    "kawi": BASE_DIR / "static/notofont/NotoSansKawi-Regular.ttf",
+    "bali": BASE_DIR / "static/font/bali__Patra_Bali.ttf",
+    "batak": BASE_DIR / "static/font/batak__Batak-Unicode-Regular_Final.ttf",
+    "jawa": BASE_DIR / "static/font/jawa__nyk_Ngayogyan_Jejeg.ttf",
+    "kawi": BASE_DIR / "static/font/kawi_AP_Kawi_Roman.ttf",
+    "lontara": BASE_DIR / "static/font/lontara__kuruxsumaqfx.ttf",
     "pegon": BASE_DIR / "static/notofont/pegon__JAWI-Readex Pro-biasa.ttf",
-    "rejang": BASE_DIR / "static/notofont/NotoSansRejang-Regular.ttf",
+    "rejang": BASE_DIR / "static/font/rejang__LXTanjungTanah.otf",
     "sunda": BASE_DIR / "static/notofont/NotoSansSundanese-Regular.ttf",
 }
 
