@@ -31,7 +31,6 @@ class PrasastiMaker:
         text_color: tuple = (0, 0, 0, 255),
         text_align: str = "center"
     ):
-
         self.alpha_threshold = alpha_threshold
         self.border_size = border_size
         self.border_color = border_color
@@ -65,6 +64,41 @@ class PrasastiMaker:
             self.ttfont = None
             self.hb_font = None
 
+        self._kawi_font_mode = self._detect_font_kawi_mode()
+
+    def _detect_font_kawi_mode(self) -> str:
+        if not self.ttfont:
+            return 'unicode'
+        
+        cmap = self.ttfont.getBestCmap()
+        if not cmap:
+            return 'unicode'
+        
+        kawi_block = range(0x11900, 0x11950)
+        kawi_covered = sum(1 for cp in kawi_block if cp in cmap)
+        if kawi_covered > 0:
+            return 'unicode'
+        
+        java_block = range(0xA980, 0xA9DF)
+        java_covered = sum(1 for cp in java_block if cp in cmap)
+        
+        ot_scripts = []
+        if 'GSUB' in self.ttfont:
+            try:
+                for rec in self.ttfont['GSUB'].table.ScriptList.ScriptRecord:
+                    ot_scripts.append(rec.ScriptTag.strip().lower())
+            except Exception:
+                pass
+        
+        if java_covered > 10 and ('java' in ot_scripts or 'bali' in ot_scripts):
+            return 'java_pua'
+        
+        return 'passthrough'
+
+    def _convert_text(self, text: str, scheme_name: str) -> str:
+        mode = self._kawi_font_mode if scheme_name == 'kawi' else 'unicode'
+        return ScriptConverter.convert_to_script_for_font(text, scheme_name, mode)
+
     def _to_hex_color(self, rgba):
         return f"#{rgba[0]:02x}{rgba[1]:02x}{rgba[2]:02x}"
 
@@ -83,7 +117,6 @@ class PrasastiMaker:
             return image.crop((int(left), int(upper), int(right), int(lower)))
         else:
             return image
-    
 
     def _render_text_as_svg_paths(self, script_text: str, font_size_units: int) -> str:
         if not self.ttfont or not self.hb_font:
@@ -126,6 +159,8 @@ class PrasastiMaker:
         fill_pen = SVGPen(gs)
         border_pen = SVGPen(gs)
         
+        glyph_order = self.ttfont.getGlyphOrder()
+
         for i, (infos, positions, line_width) in enumerate(line_data):
             if self.text_align == "center":
                 x_offset_start = (max_width_upem - line_width) / 2
@@ -142,7 +177,11 @@ class PrasastiMaker:
                     current_x += pos.x_advance
                     continue
 
-                glyph_name = self.ttfont.getGlyphName(info.codepoint)
+                if info.codepoint < len(glyph_order):
+                    glyph_name = glyph_order[info.codepoint]
+                else:
+                    glyph_name = self.ttfont.getGlyphName(info.codepoint)
+
                 if glyph_name == '.notdef':
                     current_x += pos.x_advance
                     continue
@@ -179,26 +218,30 @@ class PrasastiMaker:
         
         bordersize = max(23, self.border_size)
 
-        dwg.add(dwg.path(
-            d=border_pen.getCommands(),
-            fill='none',
-            stroke=self._to_hex_color((192, 192, 192, 255)),
-            stroke_width=bordersize,
-            stroke_linejoin='round',
-            stroke_linecap='round',
-            transform=transform_string
-        ))
+        border_commands = border_pen.getCommands()
+        if border_commands and border_commands.strip():
+            dwg.add(dwg.path(
+                d=border_commands,
+                fill='none',
+                stroke=self._to_hex_color((192, 192, 192, 255)),
+                stroke_width=bordersize,
+                stroke_linejoin='round',
+                stroke_linecap='round',
+                transform=transform_string
+            ))
 
-        dwg.add(dwg.path(
-            d=fill_pen.getCommands(),
-            fill=self._to_hex_color(self.text_color),
-            transform=transform_string
-        ))
+        fill_commands = fill_pen.getCommands()
+        if fill_commands and fill_commands.strip():
+            dwg.add(dwg.path(
+                d=fill_commands,
+                fill=self._to_hex_color(self.text_color),
+                transform=transform_string
+            ))
 
         return dwg.tostring()
 
     def render_text_to_svg(self, text: str, scheme_name: str) -> str:
-        script_text = ScriptConverter.convert_to_script(text, scheme_name=scheme_name)
+        script_text = self._convert_text(text, scheme_name)
         return self._render_text_as_svg_paths(script_text, 200)
 
     def _make_prasasti_from_img(self, img: Image.Image, scale_factor: float = 1.0) -> Image.Image:
@@ -249,7 +292,7 @@ class PrasastiMaker:
         return final
 
     def render_text_to_image(self, text: str, scheme_name: str, scale_factor: float = 1.0) -> Image.Image:
-        script_text = ScriptConverter.convert_to_script(text, scheme_name=scheme_name)
+        script_text = self._convert_text(text, scheme_name)
 
         if self.ttfont and self.hb_font:
             return self._render_shaped_to_image(script_text, scale_factor)
@@ -346,6 +389,7 @@ class PrasastiMaker:
         svg_h = total_height_upem * scale + padding * 2
 
         fill_pen = SVGPen(gs)
+        glyph_order = self.ttfont.getGlyphOrder()
 
         for i, (infos, positions, line_width) in enumerate(line_data):
             if self.text_align == "center":
@@ -362,10 +406,16 @@ class PrasastiMaker:
                 if info.codepoint == 0:
                     current_x += pos.x_advance
                     continue
-                glyph_name = self.ttfont.getGlyphName(info.codepoint)
+
+                if info.codepoint < len(glyph_order):
+                    glyph_name = glyph_order[info.codepoint]
+                else:
+                    glyph_name = self.ttfont.getGlyphName(info.codepoint)
+
                 if glyph_name == '.notdef':
                     current_x += pos.x_advance
                     continue
+
                 try:
                     glyph = gs[glyph_name]
                     tx = current_x + pos.x_offset
@@ -383,13 +433,17 @@ class PrasastiMaker:
         transform_str = f"matrix({a:.6f},{b:.6f},{c:.6f},{d:.6f},{e:.6f},{f:.6f})"
 
         dwg = svgwrite.Drawing(size=(f'{svg_w}px', f'{svg_h}px'))
-        dwg.add(dwg.path(
-            d=fill_pen.getCommands(),
-            fill=self._to_hex_color(self.text_color),
-            transform=transform_str
-        ))
+
+        fill_commands = fill_pen.getCommands()
+        if fill_commands and fill_commands.strip():
+            dwg.add(dwg.path(
+                d=fill_commands,
+                fill=self._to_hex_color(self.text_color),
+                transform=transform_str
+            ))
+
         return dwg.tostring()
-    
+
     def render_text_prasasti(self, text: str, scheme_name: str, scale_factor: float = 1.0) -> Image.Image:
         try:
             import cairosvg 

@@ -14,7 +14,7 @@ FONT_MAP = {
     "bali": BASE_DIR / "static/font/bali__Patra_Bali.ttf",
     "batak": BASE_DIR / "static/font/batak__Batak-Unicode-Regular_Final.ttf",
     "jawa": BASE_DIR / "static/font/jawa__nyk_Ngayogyan_Jejeg.ttf",
-    "kawi": BASE_DIR / "static/font/kawi_AP_Kawi_Roman.ttf",
+    "kawi": BASE_DIR / "static/font/kawi__gayatri.ttf",
     "lontara": BASE_DIR / "static/font/lontara__kuruxsumaqfx.ttf",
     "pegon": BASE_DIR / "static/notofont/pegon__JAWI-Readex Pro-biasa.ttf",
     "rejang": BASE_DIR / "static/font/rejang__LXTanjungTanah.otf",

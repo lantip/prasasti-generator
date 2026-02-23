@@ -1118,6 +1118,16 @@ class ScriptConverter:
     def convert_to_script(text: str, scheme_name: str = 'jawa') -> str:
         return ScriptConverter.transliterate_roman(text, scheme_name=scheme_name)
 
+    @staticmethod
+    def convert_to_script_for_font(text: str, scheme_name: str, kawi_font_mode: str = 'unicode') -> str:
+        if scheme_name == 'kawi':
+            if kawi_font_mode == 'java_pua':
+                normalized = ScriptConverter._kawi_normalize(text)
+                return ScriptConverter._latin_to_java(normalized)
+            elif kawi_font_mode == 'passthrough':
+                return text
+        return ScriptConverter.transliterate_roman(text, scheme_name=scheme_name)
+
 
 if __name__ == "__main__":
     tests = ["ana", "bola", "sulawesi", "makassar", "bugis", "nggambar", "mpa", "nka", "nya"]
