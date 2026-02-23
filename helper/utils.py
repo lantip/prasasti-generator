@@ -85,13 +85,13 @@ class ScriptConverter:
 
     @staticmethod
     def _strip_diacritics(text: str) -> str:
-        normalized_text = unicodedata.normalize('NFD', text)        
+        normalized_text = unicodedata.normalize('NFD', text)
         stripped_text = ''.join(
-            char for char in normalized_text 
+            char for char in normalized_text
             if unicodedata.category(char) != 'Mn'
         )
         return stripped_text
-    
+
     @staticmethod
     def _sort_array(a: List[str]) -> List[str]:
         return sorted(a, key=len, reverse=True)
@@ -107,150 +107,180 @@ class ScriptConverter:
         return a
 
     @staticmethod
-    def _make_regex(a: Dict) -> Dict[str, str]:
-        n: Dict[str, str] = {}
-        for e in a:
-            g: List[str] = []
-            for key in a[e].keys():
-                g.append(ScriptConverter._reg_ex_backslash(key))
-            g = ScriptConverter._sort_array(g)
-            n[e] = ScriptConverter._array_to_regex(g)
-        return n
-    
+    def _make_regex(scheme_part: dict) -> dict:
+        res = {}
+        for key, val in scheme_part.items():
+            arr = [ScriptConverter._reg_ex_backslash(k) for k in val.keys()]
+            arr = ScriptConverter._sort_array(arr)
+            res[key] = ScriptConverter._array_to_regex(arr)
+        return res
+
     @staticmethod
-    def transliterate_roman(text: str, scheme_name: str) -> str:        
+    def transliterate_roman(text: str, scheme_name: str) -> str:
         scheme = ScriptConverter.SCHEMES.get('latin', {}).get('ke', {}).get(scheme_name)
-        if not scheme: 
-            return text 
+        if not scheme:
+            return text
 
         if scheme_name != 'jawa':
             text = ScriptConverter._strip_diacritics(text)
 
-        r = scheme
-        
-        text_lower = text.lower()
+        obj_regex = ScriptConverter._make_regex({
+            'nglegena': scheme['nglegena'],
+            'mandaswara': scheme.get('mandaswara', {}),
+            'swara': scheme['swara'],
+            'panyigeg': scheme.get('panyigeg', {}),
+            'sandhanganSwara': scheme['sandhanganSwara'],
+        })
+
+        def sigeg(c):
+            panyigeg = scheme.get('panyigeg', {})
+            if c in panyigeg:
+                return panyigeg[c]
+            return scheme['nglegena'].get(c, c) + scheme['virama']
+
+        PATT_KRVK = 1
+        PATT_KRV = 2
+        PATT_KVK = 3
+        PATT_KV = 4
+        PATT_VK = 5
+        PATT_V = 6
+        PATT_O = 0
+
+        i_str = text.lower()
+
         if scheme_name == 'jawa':
-            text_lower = text_lower.replace('è', 'é').replace('ě', 'e').replace('ê', 'e')
-            text_lower = re.sub(r'([ié])([aiueéo])', r'\1y\2', text_lower)
-            text_lower = re.sub(r'([u])([aieéo])', r'\1w\2', text_lower)
-            text_lower = re.sub(r'([o])([aieé])', r'\1w\2', text_lower)
-            text_lower = re.sub(r'r([ryl])', r'r \1', text_lower)
-            text_lower = re.sub(r'l([r])', r'l \1', text_lower)
-            text_lower = re.sub(r'n([cj])', r'ny\1', text_lower)
-            text_lower = text_lower.replace('a ', 'a').replace('a\n', 'a')
-            
-        p = len(text_lower)
-        u = 0
-        k = ""
-        
-        all_patterns = []
-        
-        if scheme_name == 'jawa':
-            all_patterns.append(("re", r['swara']['re'])) 
-            all_patterns.append(("le", r['swara']['le'])) 
+            i_str = i_str.replace('è', 'é').replace('ě', 'e').replace('ê', 'e')
+            i_str = re.sub(r'([ié])([aiueéo])', r'\1y\2', i_str)
+            i_str = re.sub(r'([u])([aieéo])', r'\1w\2', i_str)
+            i_str = re.sub(r'([o])([aieé])', r'\1w\2', i_str)
+            i_str = re.sub(r'r([ryl])', r'r \1', i_str)
+            i_str = re.sub(r'l([r])', r'l \1', i_str)
+            i_str = re.sub(r'n([cj])', r'ny\1', i_str)
 
-        for c_key, c_val in r['nglegena'].items():
-            for v_key, v_val in r['sandhanganSwara'].items():
-                all_patterns.append((c_key + v_key, c_val + v_val))
-            for m_key, m_val in r.get('mandaswara', {}).items():
-                for v_key, v_val in r['sandhanganSwara'].items():
-                     all_patterns.append((c_key + m_key + v_key, c_val + m_val + v_val))
+        ng_pat = obj_regex.get('nglegena', '')
+        man_pat = obj_regex.get('mandaswara', '')
+        sw_pat = obj_regex.get('swara', '')
+        pan_pat = obj_regex.get('panyigeg', '')
 
-        for v_key, v_val in r['swara'].items():
-             all_patterns.append((v_key, v_val))
-        
-        for c_key, c_val in r['nglegena'].items():
-             all_patterns.append((c_key, c_val))
+        c1_group = f'({ng_pat})?' if ng_pat else '()?'
+        r_group = f'({man_pat})?' if man_pat else '()?'
+        v_group = f'({sw_pat})' if sw_pat else '()'
+        c2_group = f'({ng_pat}|{pan_pat})?' if (ng_pat and pan_pat) else (f'({ng_pat})?' if ng_pat else '()?')
+        vr_group = f'({man_pat}|{sw_pat})?' if (man_pat and sw_pat) else (f'({sw_pat})?' if sw_pat else '()?')
 
-        panyigeg_patterns = []
-        for p_key, p_val in r.get('panyigeg', {}).items():
-             panyigeg_patterns.append((p_key, p_val))
-             all_patterns.append((p_key, p_val))
+        SYLLABLE = f'^{c1_group}{r_group}{v_group}{c2_group}{vr_group}'
 
-        all_patterns.sort(key=lambda x: len(x[0]), reverse=True)
-        panyigeg_patterns.sort(key=lambda x: len(x[0]), reverse=True)
-        
-        vowels = r['swara'].keys()
-        
-        while u < p:
-            current_substring = text_lower[u:]
-            matched_len = 0
-            t = ""
-            h = "" 
-            matched = False
-            
-            for roman_panyigeg, script_panyigeg in panyigeg_patterns:
-                if current_substring.startswith(roman_panyigeg):
-                    next_char = text_lower[u + len(roman_panyigeg): u + len(roman_panyigeg) + 1]
-                    is_followed_by_boundary = not next_char.isalnum() and not next_char.strip()
-                    
-                    if not next_char.strip() or is_followed_by_boundary:
-                        h = roman_panyigeg
-                        t = script_panyigeg
-                        k += t
-                        matched_len = len(h)
-                        matched = True
-                        break
+        c_only_pat = f'^({ng_pat}|{pan_pat})' if (ng_pat and pan_pat) else (f'^({ng_pat})' if ng_pat else None)
 
-            if matched:
-                u += matched_len
-                continue
+        o_str = ''
+        i_length = len(i_str)
+        idx = 0
 
-            for roman_chunk, script_chunk in all_patterns:
-                if current_substring.startswith(roman_chunk):
-                    
-                    if roman_chunk in r.get('panyigeg', {}):
-                        continue 
+        while idx < i_length:
+            cur_idx = idx
+            suku = ''
+            aksara = ''
 
-                    h = roman_chunk
-                    t = script_chunk
-                    matched_len = len(h)
-                    
-                    is_bare_consonant_match = roman_chunk in r['nglegena'] and matched_len == len(roman_chunk) and not any(v in roman_chunk for v in vowels)
-                    
-                    if is_bare_consonant_match and scheme_name in ['jawa', 'sunda', 'bali']:
-                        next_char = text_lower[u + len(h): u + len(h) + 1]
-                        
-                        if not next_char.strip() or (next_char.strip() and next_char not in vowels):
-                            if scheme_name == 'jawa' and k.endswith(r['virama']):
-                                pass 
-                            else:
-                                t += r['virama']
+            m = re.match(SYLLABLE, i_str[idx:])
+            if m and m.group(0):
+                mC1 = m.group(1)
+                mR = m.group(2)
+                mV = m.group(3)
+                mC2 = m.group(4)
+                mVR = m.group(5)
 
-                    k += t
-                    matched = True
-                    break
-            
-            if not matched:
-                
-                num_match = re.match(r'^[0-9]+', current_substring)
-                if num_match and scheme_name in ['jawa', 'sunda', 'bali', 'kawi', 'pegon']:
-                    num_str = num_match.group(0)
-                    h = num_str
-                    t = r['pengapitAngka']
-                    for digit in h:
-                         t += r['angka'].get(digit, digit)
-                    t += r['pengapitAngka']
-                    k += t
-                    matched_len = len(h)
-
+                if mC1:
+                    if mC2:
+                        if mR:
+                            pattern = PATT_KRVK if not mVR else PATT_KRV
+                        else:
+                            pattern = PATT_KVK if not mVR else PATT_KV
+                    else:
+                        pattern = PATT_KRV if mR else PATT_KV
                 else:
-                    char = current_substring[0]
-                    k += char 
-                    matched_len = 1
-            
-            u += matched_len
-            if matched_len == 0 and u < p: 
-                u += 1
+                    if mC2:
+                        pattern = PATT_V if mVR else PATT_VK
+                    else:
+                        pattern = PATT_V
+
+                if pattern == PATT_KRVK:
+                    suku = mC1 + (mR or '') + mV + mC2
+                    aksara = (scheme['nglegena'].get(mC1, '') +
+                              scheme.get('mandaswara', {}).get(mR, '') +
+                              scheme['sandhanganSwara'].get(mV, '') +
+                              sigeg(mC2))
+                elif pattern == PATT_KRV:
+                    suku = mC1 + (mR or '') + mV
+                    aksara = (scheme['nglegena'].get(mC1, '') +
+                              scheme.get('mandaswara', {}).get(mR, '') +
+                              scheme['sandhanganSwara'].get(mV, ''))
+                elif pattern == PATT_KVK:
+                    suku = mC1 + mV + mC2
+                    combined = mC1 + mV
+                    if combined in scheme['swara']:
+                        aksara = scheme['swara'][combined] + sigeg(mC2)
+                    else:
+                        aksara = (scheme['nglegena'].get(mC1, '') +
+                                  scheme['sandhanganSwara'].get(mV, '') +
+                                  sigeg(mC2))
+                elif pattern == PATT_KV:
+                    suku = mC1 + mV
+                    combined = mC1 + mV
+                    if combined in scheme['swara']:
+                        aksara = scheme['swara'][combined]
+                    else:
+                        aksara = (scheme['nglegena'].get(mC1, '') +
+                                  scheme['sandhanganSwara'].get(mV, ''))
+                elif pattern == PATT_VK:
+                    suku = mV + mC2
+                    aksara = scheme['swara'].get(mV, '') + sigeg(mC2)
+                else:
+                    suku = mV
+                    aksara = scheme['swara'].get(mV, '')
+
+                o_str += aksara
+
+            else:
+                matched = False
+                if c_only_pat:
+                    m2 = re.match(c_only_pat, i_str[idx:])
+                    if m2 and m2.group(0):
+                        p1 = m2.group(1)
+                        suku = p1
+                        aksara = scheme['nglegena'].get(p1, scheme.get('panyigeg', {}).get(p1, p1)) + scheme['virama']
+                        o_str += aksara
+                        matched = True
+
+                if not matched:
+                    m3 = re.match(r'^([0-9]+)', i_str[idx:])
+                    if m3 and scheme_name in ['jawa', 'sunda', 'bali', 'kawi', 'pegon']:
+                        num_str = m3.group(1)
+                        suku = num_str
+                        aksara = scheme['pengapitAngka']
+                        for digit in num_str:
+                            aksara += scheme['angka'].get(digit, digit)
+                        aksara += scheme['pengapitAngka']
+                        o_str += aksara
+                    else:
+                        suku = i_str[idx]
+                        o_str += suku
+
+            if suku:
+                idx += len(suku)
+            else:
+                idx += 1
 
         if scheme_name == 'jawa':
-            k = k.replace(" ", "") 
-            k = k.replace("꧀꧈", "꧀‌").replace("꧀꧉", "꧀꧈")
-            
-            for key, val in r['pepadan'].items():
-                k = re.sub(key, val, k)
+            o_str = re.sub(r'\s+', '', o_str)
 
-        return k
+        for key, val in scheme.get('pepadan', {}).items():
+            o_str = re.sub(key, val, o_str)
+
+        if scheme_name == 'jawa':
+            o_str = o_str.replace("꧀꧈", "꧀\u200C")
+            o_str = o_str.replace("꧀꧉", "꧀꧈")
+
+        return o_str
 
     @staticmethod
     def convert_to_script(text: str, scheme_name: str = 'jawa') -> str:

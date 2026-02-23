@@ -250,31 +250,151 @@ class PrasastiMaker:
 
     def render_text_to_image(self, text: str, scheme_name: str, scale_factor: float = 1.0) -> Image.Image:
         script_text = ScriptConverter.convert_to_script(text, scheme_name=scheme_name)
-        clean_text = "\n".join([line.strip('\r') for line in script_text.splitlines()])
-        
+
+        if self.ttfont and self.hb_font:
+            return self._render_shaped_to_image(script_text, scale_factor)
+
+        clean_text = "\n".join(line for line in script_text.splitlines() if line.strip())
         scaled_font_size = int(self.font_size * scale_factor)
         font = ImageFont.truetype(self.font_path, scaled_font_size) if self.font_path else ImageFont.load_default()
-
         temp_draw = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
         bbox = temp_draw.multiline_textbbox((0, 0), clean_text, font=font, align=self.text_align)
-        
         text_width = int(bbox[2] - bbox[0])
         text_height = int(bbox[3] - bbox[1])
-        
         buffer_padding = int((self.border_size + self.shadow_blur_strength + self.padding) * scale_factor)
         canvas_width = text_width + (buffer_padding * 2)
         canvas_height = text_height + (buffer_padding * 2)
-        
         img = Image.new("RGBA", (int(canvas_width), int(canvas_height)), (0, 0, 0, 0))
         draw = ImageDraw.Draw(img)
         draw.multiline_text((int(buffer_padding - bbox[0]), int(buffer_padding - bbox[1])), clean_text, font=font, fill=self.text_color, align=self.text_align)
         return img
+
+    def _render_shaped_to_image(self, script_text: str, scale_factor: float = 1.0) -> Image.Image:
+        upem = self.ttfont['head'].unitsPerEm
+        gs = self.ttfont.getGlyphSet()
+
+        try:
+            ascender = self.ttfont['hhea'].ascender
+            descender = self.ttfont['hhea'].descender
+            line_gap = self.ttfont['hhea'].lineGap
+        except:
+            ascender = upem * 0.8
+            descender = -upem * 0.2
+            line_gap = upem * 0.1
+
+        scaled_font_size = int(self.font_size * scale_factor)
+        scale = scaled_font_size / upem
+        line_height_upem = ascender - descender + line_gap
+
+        lines = [line for line in script_text.splitlines() if line.strip()]
+
+        line_data = []
+        max_width_upem = 0
+        for line in lines:
+            buf = hb.Buffer()
+            buf.add_str(line)
+            buf.guess_segment_properties()
+            hb.shape(self.hb_font, buf, {})
+            infos = buf.glyph_infos
+            positions = buf.glyph_positions
+            line_width = sum(pos.x_advance for pos in positions)
+            max_width_upem = max(max_width_upem, line_width)
+            line_data.append((infos, positions, line_width))
+
+        buffer_padding = int((self.border_size + self.shadow_blur_strength + self.padding) * scale_factor)
+        total_height_upem = (len(lines) * line_height_upem) - line_gap
+        canvas_width = int(max_width_upem * scale) + buffer_padding * 2
+        canvas_height = int(total_height_upem * scale) + buffer_padding * 2
+
+        svg_content = self._render_shaped_to_svg(script_text, scaled_font_size, buffer_padding)
+        import cairosvg
+        png_data = cairosvg.svg2png(bytestring=svg_content.encode('utf-8'))
+        return Image.open(io.BytesIO(png_data)).convert("RGBA")
+
+    def _render_shaped_to_svg(self, script_text: str, font_size_px: int, padding: int) -> str:
+        upem = self.ttfont['head'].unitsPerEm
+        gs = self.ttfont.getGlyphSet()
+
+        try:
+            ascender = self.ttfont['hhea'].ascender
+            descender = self.ttfont['hhea'].descender
+            line_gap = self.ttfont['hhea'].lineGap
+        except:
+            ascender = upem * 0.8
+            descender = -upem * 0.2
+            line_gap = upem * 0.1
+
+        scale = font_size_px / upem
+        line_height_upem = ascender - descender + line_gap
+
+        lines = [line for line in script_text.splitlines() if line.strip()]
+        line_data = []
+        max_width_upem = 0
+        for line in lines:
+            buf = hb.Buffer()
+            buf.add_str(line)
+            buf.guess_segment_properties()
+            hb.shape(self.hb_font, buf, {})
+            infos = buf.glyph_infos
+            positions = buf.glyph_positions
+            line_width = sum(pos.x_advance for pos in positions)
+            max_width_upem = max(max_width_upem, line_width)
+            line_data.append((infos, positions, line_width))
+
+        total_height_upem = (len(lines) * line_height_upem) - line_gap
+        svg_w = max_width_upem * scale + padding * 2
+        svg_h = total_height_upem * scale + padding * 2
+
+        fill_pen = SVGPen(gs)
+
+        for i, (infos, positions, line_width) in enumerate(line_data):
+            if self.text_align == "center":
+                x_offset_start = (max_width_upem - line_width) / 2
+            elif self.text_align == "right":
+                x_offset_start = max_width_upem - line_width
+            else:
+                x_offset_start = 0
+
+            current_x = x_offset_start
+            current_y = -(i * line_height_upem)
+
+            for info, pos in zip(infos, positions):
+                if info.codepoint == 0:
+                    current_x += pos.x_advance
+                    continue
+                glyph_name = self.ttfont.getGlyphName(info.codepoint)
+                if glyph_name == '.notdef':
+                    current_x += pos.x_advance
+                    continue
+                try:
+                    glyph = gs[glyph_name]
+                    tx = current_x + pos.x_offset
+                    ty = current_y + pos.y_offset
+                    tp = TransformPen(fill_pen, Transform().translate(tx, ty))
+                    glyph.draw(tp)
+                except Exception:
+                    pass
+                current_x += pos.x_advance
+
+        x_trans = padding
+        y_trans = padding + ascender * scale
+        final_transform = Transform(scale, 0, 0, -scale, x_trans, y_trans)
+        a, b, c, d, e, f = final_transform
+        transform_str = f"matrix({a:.6f},{b:.6f},{c:.6f},{d:.6f},{e:.6f},{f:.6f})"
+
+        dwg = svgwrite.Drawing(size=(f'{svg_w}px', f'{svg_h}px'))
+        dwg.add(dwg.path(
+            d=fill_pen.getCommands(),
+            fill=self._to_hex_color(self.text_color),
+            transform=transform_str
+        ))
+        return dwg.tostring()
     
     def render_text_prasasti(self, text: str, scheme_name: str, scale_factor: float = 1.0) -> Image.Image:
         try:
             import cairosvg 
             svg_content = self.render_text_to_svg(text, scheme_name)
-            png_data = cairosvg.svg2png(bytestring=svg_content.encode('utf-8'), output_width=3000, output_height=3000)
+            png_data = cairosvg.svg2png(bytestring=svg_content.encode('utf-8'))
             text_img = Image.open(io.BytesIO(png_data)).convert("RGBA")
         except:
             text_img = self.render_text_to_image(text, scheme_name, scale_factor=1.0)
