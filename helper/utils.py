@@ -271,7 +271,7 @@ class ScriptConverter:
                 idx += 1
 
         if scheme_name == 'jawa':
-            o_str = re.sub(r'\s+', '', o_str)
+            o_str = re.sub(r'[^\S\n]+', '', o_str)
 
         for key, val in scheme.get('pepadan', {}).items():
             o_str = re.sub(key, val, o_str)
